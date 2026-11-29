@@ -249,3 +249,48 @@ export function buildEvent(rd, opts) {
   }
   return ev;
 }
+
+/* ---------- zapis stanu bez utraty aktualizacji ----------
+   Stan postaci pisze klient autora rzutu. Zapis całego obiektu zbudowanego z odczytu sprzed rzutu gubi
+   zmiany drugiego klienta (GM i gracz, dwie karty) i własny poprzedni zapis, który jeszcze nie wrócił.
+   Dlatego z rzutu wychodzi delta operacji (licznik suszy: +1 / zero / bez zmian; rekordy: minimum;
+   pierwsze sukcesy: tylko włączenie; ostatnie słowa: nadpisanie), a w chwili zapisu nakładamy ją
+   na ŚWIEŻY stan i piszemy tylko zmienione ścieżki z kropką. */
+export function stateDelta(base, st) {
+  const d = { dry: 'keep', bestP: {}, set: {}, last: {} };
+  if (st.dry === 0 && base.dry !== 0) d.dry = 'reset';
+  else if (st.dry === base.dry + 1) d.dry = 'inc';
+  for (const [k, p] of Object.entries(st.bestP ?? {})) {
+    if (Number.isFinite(p) && p !== base.bestP?.[k]) d.bestP[k] = p;
+  }
+  for (const k of ['firstWin', 'firstDouble', 'firstPushWin']) if (st[k] && !base[k]) d.set[k] = true;
+  for (const [k, v] of Object.entries(st.last ?? {})) {
+    if (v !== undefined && v !== base.last?.[k]) d.last[k] = v;
+  }
+  return d;
+}
+
+/* Delta nałożona na świeży stan: { ścieżka-względna -> wartość } (puste = nic do zapisu). */
+export function deltaUpdate(fresh, d) {
+  const out = {};
+  if (d.dry === 'inc') out.dry = fresh.dry + 1;
+  else if (d.dry === 'reset' && fresh.dry !== 0) out.dry = 0;
+  for (const [k, p] of Object.entries(d.bestP)) {
+    const cur = fresh.bestP?.[k];
+    if (!(Number.isFinite(cur) && cur <= p)) out[`bestP.${k}`] = p;
+  }
+  for (const k of Object.keys(d.set)) if (!fresh[k]) out[k] = true;
+  for (const [k, v] of Object.entries(d.last)) if (fresh.last?.[k] !== v) out[`last.${k}`] = v;
+  return out;
+}
+
+/* Delta nałożona na stan w pamięci (projekcja tej strony, zanim zapis wróci z serwera). */
+export function applyDelta(fresh, d) {
+  const o = sanitizeState(fresh);
+  for (const [path, v] of Object.entries(deltaUpdate(o, d))) {
+    const [a, b] = path.split(/\.(.*)/s);
+    if (b !== undefined) o[a] = { ...o[a], [b]: v };
+    else o[a] = v;
+  }
+  return o;
+}

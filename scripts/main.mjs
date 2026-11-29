@@ -1,4 +1,4 @@
-import { buildEvent, sanitizeState, hashString, mulberry32, hueOf, inkAccent, fmtOdds, oddsText, oddsLabel, LBL, setLabels, ACTIONS, FAIL, SOFTFAIL, PUSHFAIL, PUSHPRE, WRECK, SHAPE_RANGE } from './logic.mjs';
+import { buildEvent, sanitizeState, stateDelta, deltaUpdate, applyDelta, hashString, mulberry32, hueOf, inkAccent, fmtOdds, oddsText, oddsLabel, LBL, setLabels, ACTIONS, FAIL, SOFTFAIL, PUSHFAIL, PUSHPRE, WRECK, SHAPE_RANGE } from './logic.mjs';
 import { readRoll, classify } from './reader.mjs';
 import * as S from './splash.mjs';
 import * as Stage from './stage.mjs';
@@ -112,6 +112,37 @@ async function wrapRollDialog() {
   }
 }
 
+/* ------------------------------------------------------------------ zapis stanu postaci */
+/* Na aktora: kolejka zapisów tej strony i projekcja stanu po zapisach jeszcze niepotwierdzonych.
+   Kolejny rzut tej samej postaci, zanim poprzedni zapis wróci, decyduje na projekcji, a nie na starej
+   fladze; każdy zapis nakłada deltę na świeży stan aktora w chwili wykonania i pisze tylko zmienione
+   ścieżki (ruchy innych klientów zostają). */
+const stateWrites = new Map();   // actor.uuid -> { queue: Promise, pending: number, projected: state }
+
+function currentState(actor) {
+  const w = stateWrites.get(actor.uuid);
+  return sanitizeState(w?.pending ? w.projected : actor.flags?.[ID]?.state);
+}
+
+function queueStateDelta(actor, delta) {
+  let w = stateWrites.get(actor.uuid);
+  if (!w) stateWrites.set(actor.uuid, w = { queue: Promise.resolve(), pending: 0, projected: null });
+  w.projected = applyDelta(w.pending ? w.projected : actor.flags?.[ID]?.state, delta);
+  w.pending++;
+  const run = async () => {
+    const fresh = sanitizeState(actor.flags?.[ID]?.state);
+    const rel = deltaUpdate(fresh, delta);
+    if (!Object.keys(rel).length) return;
+    const upd = {};
+    for (const [k, v] of Object.entries(rel)) upd[`flags.${ID}.state.${k}`] = v;
+    await actor.update(upd);
+  };
+  w.queue = w.queue.then(run).catch(e => console.warn(`${ID} | state save failed`, e)).finally(() => {
+    if (--w.pending <= 0 && stateWrites.get(actor.uuid) === w) stateWrites.delete(actor.uuid);
+  });
+  return w.queue;
+}
+
 /* ------------------------------------------------------------------ decyzja (klient autora rzutu) */
 Hooks.on('preCreateChatMessage', (message) => {
   try {
@@ -119,15 +150,15 @@ Hooks.on('preCreateChatMessage', (message) => {
     const rd = readRoll(message);
     if (!rd) return;
     const actor = message.speakerActor ?? null;
-    let st = null;
+    let st = null, base = null;
     const track = cs('state') && actor && actor.type === 'superhero' && actor.isOwner;
-    if (track) st = sanitizeState(actor.flags?.[ID]?.state);
+    if (track) { base = currentState(actor); st = sanitizeState(base); }
     const res = actor?.type === 'superhero' ? actor.system?.derived?.resolve : null;   // Resolve przeciwników nie trafia do publicznej flagi
     const ev = buildEvent(rd, { rng: Math.random, st, dryN: cs('dry'), k0Offset: cs('k0') });
     ev.rb = res?.value ?? null;           // Resolve w chwili rzutu (do odczytania, czy stres już odjęty)
     ev.rmax = res?.max ?? null;
     message.updateSource({ flags: { [ID]: { ev } } });
-    if (track) actor.update({ [`flags.${ID}.state`]: st }).catch(e => console.warn(`${ID} | state save failed`, e));
+    if (track) queueStateDelta(actor, stateDelta(base, st));
   } catch (e) { console.warn(`${ID} | preCreate failed`, e); }
 });
 
@@ -339,6 +370,8 @@ function preview(opts = {}) {
 async function resetState(actor) {
   actor ??= canvas?.tokens?.controlled?.[0]?.actor;
   if (!actor) return ui.notifications.warn('Select a token or pass an actor.');
+  const w = stateWrites.get(actor.uuid);
+  if (w) { await w.queue; stateWrites.delete(actor.uuid); }   // reset po zapisach w locie, projekcja nieaktualna
   await actor.unsetFlag(ID, 'state');   // v14: składnia "-=" jest przestarzała (ostrzeżenie zgodności)
   ui.notifications.info(`${ID}: state reset for ${actor.name}`);
 }
