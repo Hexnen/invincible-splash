@@ -13,7 +13,6 @@ let layer = null;
 /* Obszar roboczy: okno bez otwartego paska bocznego (czat). Scena centruje się na nim i nie wchodzi pod czat.
    Wymiary trafiają też do warstwy jako --ins-cx / --ins-right (CSS przycina warstwę do obszaru). */
 let area = { w: window.innerWidth, cx: window.innerWidth / 2, right: 0 };
-export function getArea() { return area; }
 export function measureArea() {
   let right = 0;
   try {
@@ -315,4 +314,3 @@ export function playStress(ev, o) {
 }
 
 export function clearAll() { for (const c of Array.from(active.values())) endCtl(c, true); }
-export function activeCount() { return active.size; }

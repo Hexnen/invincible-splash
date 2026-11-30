@@ -35,7 +35,6 @@
   "INSPLASH.Settings.K0.Hint": "World setting. +1 makes the narrator rarer, -1 more frequent.",
   "INSPLASH.Settings.State.Name": "Track character milestones",
   "INSPLASH.Settings.State.Hint": "World setting. Stores first success / first double / personal best in each hero's flags.",
-  "INSPLASH.Roll": "Rolled",
   "INSPLASH.Badge.OneIn": "1 IN {n}",
   "INSPLASH.Badge.Miss": "1 IN {n} TO MISS",
   "INSPLASH.Badge.Push": "PUSH",
