@@ -222,6 +222,8 @@ async function waitDice(message) {
 }
 
 function visibleToMe(message) { return message.isContentVisible !== false; }
+/* a roll of another scene plays nothing here; checked on arrival and again after the dice wait (BH6-4) */
+const sameScene = (message) => { const sid = message?.speaker?.scene; return !(sid && canvas?.scene && sid !== canvas.scene.id); };
 
 /* Komunikat dla czytnika ekranu (aria-live): kto, słowo, liczba szóstek, rzadkość, stres. Liczby z danych rzutu (ev).
    Słowa SFX zostają angielskie (decyzja projektu); reszta zdania jest tłumaczona i odmieniona (pl: 1/2-4/5+). */
@@ -270,8 +272,7 @@ Hooks.on('createChatMessage', async (message, options, userId) => {
     /* bez filtra wieku: createChatMessage odpala tylko dla nowych wiadomości (historia po odświeżeniu go nie wywołuje) */
     const rd = readRoll(message);
     if (!rd) return;
-    const sceneId = message.speaker?.scene;
-    if (sceneId && canvas?.scene && sceneId !== canvas.scene.id) return dbg('skip: rzut z innej sceny', sceneId, '!=', canvas.scene.id);
+    if (!sameScene(message)) return dbg('skip: rzut z innej sceny', message.speaker?.scene, '!=', canvas?.scene?.id);
     const id = message.id;
     if (shown.has(id)) return dbg('skip: już pokazany');
     remember(shown, id);
@@ -281,6 +282,7 @@ Hooks.on('createChatMessage', async (message, options, userId) => {
     dbg('po czekaniu na DSN:', Math.round(performance.now() - tw) + ' ms', 'dice3d:', !!game.dice3d);
     if (!game.messages.has(id)) return dbg('skip: wiadomość usunięta w trakcie czekania');
     if (!visibleToMe(message)) return dbg('skip: wiadomość stała się niewidoczna');
+    if (!sameScene(message)) return dbg('skip: scena zmieniona w trakcie czekania');   // BH6-4: the GM moved this seat to another scene during the dice
     if (document.visibilityState === 'hidden') return dbg('skip: karta przeglądarki ukryta');
 
     const ev = eventFor(message, readRoll(message) ?? rd);
